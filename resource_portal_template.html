@@ -1,0 +1,236 @@
+<!-- Resource / Tutorial Portal (Static) - Single File Template
+
+Instructions (short):
+1) Make a Google Sheet with columns: id, title, description, url, category, author, date
+2) Publish the sheet: File → Publish to the web → Select sheet → Publish
+3) Copy the SHEET_ID from the sheet URL (between /d/ and /edit)
+4) Replace SHEET_ID_PLACEHOLDER in this file's JS with your sheet id (keep quotes)
+5) Upload this file to a GitHub repo named: your-username.github.io OR any repo and enable GitHub Pages
+   - For a user site: create repo named yourusername.github.io, push this file as index.html to main branch
+   - For project site: push to a repo, then in Settings → Pages set Source to main branch / root. Visit the provided URL.
+
+This single HTML file fetches data from your published Google Sheet and renders a responsive resource portal.
+
+---
+
+Copy this entire file as index.html. Replace SHEET_ID_PLACEHOLDER and your site title where asked.
+-->
+
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>My Resource Portal (Replace site title)</title>
+  <meta name="description" content="Free tutorials and resources pulled from a Google Sheet. Publish on GitHub Pages for free hosting." />
+  <style>
+    /* Minimal, clean styling — easy to edit */
+    :root{--bg:#0f1724;--card:#0b1220;--muted:#9aa4b2;--accent:#06b6d4}
+    *{box-sizing:border-box}
+    body{font-family:Inter,ui-sans-serif,system-ui,Segoe UI,Roboto,Arial; margin:0; background:linear-gradient(180deg,#071021 0%, #07182b 100%); color:#e6eef6}
+    .container{max-width:1000px;margin:28px auto;padding:20px}
+    header{display:flex;align-items:center;gap:16px}
+    .logo{width:64px;height:64px;border-radius:12px;background:linear-gradient(135deg,var(--accent),#7c3aed);display:flex;align-items:center;justify-content:center;font-weight:700}
+    h1{margin:0;font-size:1.5rem}
+    p.lead{margin:6px 0 18px;color:var(--muted)}
+    .controls{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px}
+    input.search{flex:1;min-width:200px;padding:10px;border-radius:8px;border:1px solid #203041;background:transparent;color:inherit}
+    select{padding:10px;border-radius:8px;border:1px solid #203041;background:transparent;color:inherit}
+    .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
+    .card{background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));padding:12px;border-radius:12px;border:1px solid rgba(255,255,255,0.03)}
+    .card h3{margin:0 0 6px;font-size:1.05rem}
+    .meta{font-size:0.85rem;color:var(--muted);margin-bottom:8px}
+    .card a.btn{display:inline-block;padding:8px 10px;border-radius:8px;text-decoration:none;background:var(--accent);color:#04252b;font-weight:600}
+    footer{margin-top:20px;color:var(--muted);font-size:0.9rem}
+    .empty{padding:30px;text-align:center;color:var(--muted)}
+    .topline{display:flex;gap:8px;align-items:center}
+    @media (max-width:520px){header{flex-direction:column;align-items:flex-start}.logo{width:48px;height:48px}}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="logo">RP</div>
+      <div>
+        <h1 id="site-title">Resource Portal</h1>
+        <p class="lead">Free tutorials, step-by-step guides and downloadable resources. Data comes from a Google Sheet you control.</p>
+      </div>
+    </header>
+
+    <div class="controls">
+      <input id="search" class="search" placeholder="Search tutorials, titles, keywords..." />
+      <select id="filterCategory"><option value="">All categories</option></select>
+      <select id="sortBy"><option value="newest">Newest</option><option value="oldest">Oldest</option><option value="title">Title A→Z</option></select>
+    </div>
+
+    <main>
+      <div id="grid" class="grid"></div>
+      <div id="empty" class="empty" style="display:none">No resources found.</div>
+    </main>
+
+    <footer>
+      Built with a Google Sheet + GitHub Pages. To edit content open your sheet and update rows. See README in repository for publishing steps.
+    </footer>
+  </div>
+
+  <script>
+    // CONFIG: replace this with your published Google Sheet ID (between /d/ and /edit)
+    const SHEET_ID = '2PACX-1vThNqinOtW4J-PNVyZt24Owkaxo1UOhA53DTwB0DU0uUdbb-obbtL8W7mwd0-S1kb3spHlcbMKvbwCn';
+    // The sheet name to pull (as it appears on the sheet tab)
+    const SHEET_NAME = 'Sheet1';
+
+    // UI refs
+    const grid = document.getElementById('grid');
+    const empty = document.getElementById('empty');
+    const searchInput = document.getElementById('search');
+    const filterCategory = document.getElementById('filterCategory');
+    const sortBy = document.getElementById('sortBy');
+    const siteTitleEl = document.getElementById('site-title');
+
+    // Helper: fetch sheet as JSON via gviz endpoint and parse rows
+    async function fetchSheetJSON(sheetId, sheetName){
+      const url = `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?sheet=${encodeURIComponent(sheetName)}&tqx=out:json`;
+      const res = await fetch(url);
+      const text = await res.text();
+      // gviz returns "/*O_o*/\ngoogle.visualization.Query.setResponse(...);"
+      const jsonText = text.replace(/^.*setResponse\(|\);\s*$/g, '');
+      const data = JSON.parse(jsonText);
+      const cols = data.table.cols.map(c=>c.label || c.id);
+      const rows = data.table.rows.map(r=>{
+        const obj = {};
+        r.c.forEach((cell,i)=>{
+          obj[cols[i] || `col${i}`] = cell ? (cell.f || cell.v) : '';
+        });
+        return obj;
+      });
+      return {cols, rows};
+    }
+
+    // Render functions
+    function renderCard(item){
+      const el = document.createElement('div');
+      el.className = 'card';
+      const title = item.title || item.Title || item.title_text || 'Untitled';
+      const desc = item.description || item.Description || item.desc || '';
+      const url = item.url || item.URL || item.link || '';
+      const category = item.category || item.Category || '';
+      const author = item.author || item.Author || '';
+      const date = item.date || item.Date || '';
+
+      el.innerHTML = `
+        <div class="topline"><strong>${escapeHtml(title)}</strong></div>
+        <div class="meta">${escapeHtml(category)} ${author ? ' · ' + escapeHtml(author) : ''} ${date ? ' · ' + escapeHtml(date) : ''}</div>
+        <p style="margin:0 0 10px;color:var(--muted);font-size:0.95rem">${escapeHtml(desc)}</p>
+        ${url ? `<a class="btn" href="${escapeHtmlAttr(url)}" target="_blank" rel="noopener">Open resource</a>` : ''}
+      `;
+      return el;
+    }
+
+    function escapeHtml(s){ if(!s) return ''; return String(s).replace(/[&<>\"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+    function escapeHtmlAttr(s){ return escapeHtml(s).replace(/'/g, '&#39;'); }
+
+    function buildCategoryOptions(rows){
+      const cats = new Set();
+      rows.forEach(r=>{ const c = r.category || r.Category || ''; if(c) cats.add(c.trim()); });
+      // clear
+      filterCategory.innerHTML = '<option value="">All categories</option>';
+      Array.from(cats).sort().forEach(c=>{
+        const o = document.createElement('option'); o.value = c; o.textContent = c; filterCategory.appendChild(o);
+      });
+    }
+
+    function applyFilters(rows){
+      const q = (searchInput.value||'').toLowerCase().trim();
+      const cat = filterCategory.value;
+      let out = rows.filter(r=>{
+        const title = (r.title||r.Title||r.Title||'').toString().toLowerCase();
+        const desc = (r.description||r.Description||'').toString().toLowerCase();
+        const catVal = (r.category||r.Category||'').toString();
+        const matchesQ = !q || title.includes(q) || desc.includes(q) || catVal.toLowerCase().includes(q);
+        const matchesCat = !cat || catVal === cat;
+        return matchesQ && matchesCat;
+      });
+      if(sortBy.value === 'newest') out.sort((a,b)=> (b.date||'').localeCompare(a.date||''));
+      else if(sortBy.value === 'oldest') out.sort((a,b)=> (a.date||'').localeCompare(b.date||''));
+      else if(sortBy.value === 'title') out.sort((a,b)=> ( (a.title||a.Title||'').localeCompare(b.title||b.Title||'') ));
+      return out;
+    }
+
+    function showRows(rows){
+      grid.innerHTML = '';
+      if(!rows.length){ empty.style.display = 'block'; return; } else empty.style.display = 'none';
+      rows.forEach(r=> grid.appendChild(renderCard(r)));
+    }
+
+    // Init: fetch and render
+    async function init(){
+      if(SHEET_ID === 'SHEET_ID_PLACEHOLDER'){
+        grid.innerHTML = '<div class="empty">Replace SHEET_ID_PLACEHOLDER in this file with your Google Sheet ID and upload to GitHub Pages. See README instructions.</div>';
+        empty.style.display = 'none';
+        return;
+      }
+      try{
+        const data = await fetchSheetJSON(SHEET_ID, SHEET_NAME);
+        // Transform rows: guessed column names
+        const rows = data.rows.map(r=>{
+          return Object.keys(r).reduce((acc,k)=>{ acc[k.toLowerCase()] = r[k]; return acc; }, {});
+        });
+        // set site title if sheet has a cell named site_title in header row (optional)
+        if(data.rows.length && data.cols.includes('site_title')){
+          const st = data.rows[0].site_title; if(st) siteTitleEl.textContent = st;
+        }
+        buildCategoryOptions(rows);
+        const filtered = applyFilters(rows);
+        showRows(filtered);
+
+        // wire UI
+        [searchInput, filterCategory, sortBy].forEach(el=>el.addEventListener('input', ()=> showRows(applyFilters(rows))));
+
+      }catch(err){
+        console.error(err);
+        grid.innerHTML = `<div class="empty">Failed to load Google Sheet. Make sure the sheet is published to web (File → Publish to the web) and the SHEET_ID is correct.</div>`;
+      }
+    }
+
+    init();
+  </script>
+
+  <!--
+  --------- README (How to publish) ---------
+
+  Option A — GitHub Pages (recommended, free):
+  1. Make a GitHub account at github.com (if you don't have one).
+  2. Create a new repository. For a personal site visible at https://yourusername.github.io name it EXACTLY: yourusername.github.io
+     - If you don't want a user site, any repo works and you can enable Pages from Settings → Pages → Source: main / root.
+  3. Add a file named index.html to the repository (copy-paste this file's contents). Commit.
+  4. If repo is yourusername.github.io, wait a couple minutes and open: https://yourusername.github.io
+     If project site, go to Settings → Pages and enable branch/main root, then open the provided URL.
+
+  Option B — Use GitHub Desktop (drag & drop):
+  - Install GitHub Desktop, clone the repo, copy index.html into the folder, Commit & Push.
+
+  Google Sheet steps (Data source):
+  1. Create a Google Sheet with header row exactly like: id | title | description | url | category | author | date
+     (You can have additional columns; the template tries to find common names and uses lowercased keys.)
+  2. Fill sample rows with tutorial data. Example:
+     1 | "Edit videos on phone" | "Step-by-step to edit using your phone" | https://drive.google.com/.. | Video Editing | Catral | 2025-11-15
+  3. Publish sheet: File → Publish to the web → Choose the sheet tab (Sheet1) → Publish.
+  4. Copy your sheet's ID from its URL: https://docs.google.com/spreadsheets/d/YOUR_SHEET_ID/edit#gid=0
+  5. Replace SHEET_ID_PLACEHOLDER in the JS above with YOUR_SHEET_ID (keep the quotes). Save file.
+
+  Notes & Troubleshooting:
+  - If you see a CORS or 403 error, ensure the sheet is published to web (not just share with link). Use File → Publish to the web.
+  - To make the site look better, edit the CSS in the file or create extra pages.
+  - To use a custom domain, configure GitHub Pages repo settings and point DNS (advanced).
+
+  Want me to do it for you?
+  - If you give me:
+     1) a GitHub username (or I can give you step-by-step commands),
+     2) the Google Sheet ID (or the published sheet link),
+     3) the site title and preferred theme (minimal/dark/colorful),
+    I can prepare the final index.html with your SHEET_ID already inserted and a README ready to push.
+
+  -->
+
+</body>
+</html>
